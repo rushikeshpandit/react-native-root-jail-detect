@@ -120,7 +120,38 @@ class FridaCheckerTest {
         assertEquals(5, reasons.size)
     }
 
+    @Test
+    fun magiskBinaryVariants_areDetected() {
+        listOf("magiskd", "/system/bin/magisk64", "com.topjohnwu.magisk").forEachIndexed { i, cmd ->
+            writeProcess("${300 + i}", cmd)
+            assertTrue(cmd, checker().getReasons().contains("Suspicious instrumentation process detected"))
+            File(proc, "${300 + i}").deleteRecursively()
+        }
+    }
+
     // ---------- negative ----------
+
+    @Test
+    fun appNamedFriday_mainThread_isNotFrida() {
+        writeSelf(threadStatus = "Name:\tcom.blackfriday\nState:\tS\nTracerPid:\t0")
+        assertFalse(checker().isFridaDetected())
+    }
+
+    @Test
+    fun appNamedFriday_process_isNotSuspicious() {
+        writeSelf()
+        writeProcess("4242", "com.blackfriday.shop")
+        assertFalse(checker().isFridaDetected())
+    }
+
+    @Test
+    fun keywordsInsideLongerWords_areNotSuspicious() {
+        listOf("com.magiskfan.app", "com.example.unxposedviewer", "org.fridaynight.app").forEachIndexed { i, cmd ->
+            writeProcess("${400 + i}", cmd)
+            assertFalse(cmd, checker().isFridaDetected())
+            File(proc, "${400 + i}").deleteRecursively()
+        }
+    }
 
     @Test
     fun cleanEnvironment_isNotDetected() {

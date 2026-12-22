@@ -621,3 +621,91 @@ final class AdvancedSecurityCheckerTests: XCTestCase {
     XCTAssertFalse(DebuggerChecker.systemIsTraced(), "ptrace probe left P_TRACED set")
   }
 }
+
+// MARK: - 3.0.1 regressions
+
+final class FridaFalsePositiveTests: XCTestCase {
+  private let fridayImages = [
+    "/private/var/containers/Bundle/Application/ABC/BlackFriday.app/BlackFriday",
+    "/private/var/containers/Bundle/Application/ABC/BlackFriday.app/Frameworks/Shop.framework/Shop",
+    "/private/var/containers/Bundle/Application/ABC/com.blackfriday.shop.app/libfriday.dylib",
+  ]
+
+  private func frida(images: [String] = [], threads: [String] = []) -> FridaChecker {
+    FridaChecker(
+      imageNames: { images }, threadNames: { threads }, symbolExists: { _ in false },
+      fileExists: { _ in false }, portOpen: { _ in false }
+    )
+  }
+
+  func testAppNamedFridayIsNotFrida() {
+    XCTAssertFalse(frida(images: fridayImages).isFridaDetected())
+  }
+
+  func testThreadNamedFridayIsNotFrida() {
+    XCTAssertFalse(frida(threads: ["BlackFriday-sync", "fridayWorker"]).isFridaDetected())
+  }
+
+  func testFridaInsideAppDirectoryIsStillFound() {
+    let embedded = "/private/var/containers/Bundle/Application/ABC/BlackFriday.app/Frameworks/FridaGadget.dylib"
+    XCTAssertTrue(frida(images: [embedded]).isFridaDetected())
+  }
+
+  func testAdvancedMemoryScanIgnoresAppNamedFriday() {
+    let c = AdvancedSecurityChecker(environment: { [:] }, imageNames: { self.fridayImages }, skipDyldCheck: false)
+    XCTAssertFalse(c.detectFridaMemory())
+  }
+
+  func testAdvancedMemoryScanIgnoresFridaDirectoryName() {
+    let c = AdvancedSecurityChecker(environment: { [:] }, imageNames: { ["/x/frida/libSystem.dylib"] }, skipDyldCheck: false)
+    XCTAssertFalse(c.detectFridaMemory())
+  }
+}
+
+final class DebuggerVerdictTests: XCTestCase {
+  private func advanced(traced: Bool, skipDebugger: Bool) -> AdvancedSecurityChecker {
+    AdvancedSecurityChecker(
+      environment: { [:] }, imageNames: { [] }, skipDyldCheck: false,
+      isTraced: { traced }, skipDebuggerCheck: skipDebugger
+    )
+  }
+
+  private func cleanVerdict(advanced: AdvancedSecurityChecker) -> Bool {
+    JailbreakDetection.isCompromised(
+      jailbreak: JailbreakChecker(
+        fileExists: { _ in false }, canWriteFile: { _ in false }, canOpenURL: { _ in false },
+        pathAccessible: { _ in false }, skipFileChecks: false
+      ),
+      frida: FridaChecker(
+        imageNames: { [] }, threadNames: { [] }, symbolExists: { _ in false },
+        fileExists: { _ in false }, portOpen: { _ in false }
+      ),
+      hook: HookFrameworkChecker(hookSymbolExists: { _ in false }, mallocAddress: { 0x1_8000_0000_0 }),
+      advanced: advanced
+    )
+  }
+
+  func testTracedProcessAloneIsNotCompromised() {
+    XCTAssertFalse(cleanVerdict(advanced: advanced(traced: true, skipDebugger: false)))
+  }
+
+  func testTracedProcessInDebugBuildIsNotCompromised() {
+    XCTAssertFalse(cleanVerdict(advanced: advanced(traced: true, skipDebugger: true)))
+  }
+
+  func testDyldInjectionStillCompromises() {
+    let c = AdvancedSecurityChecker(
+      environment: { ["DYLD_INSERT_LIBRARIES": "/tmp/x.dylib"] }, imageNames: { [] },
+      skipDyldCheck: false, isTraced: { false }, skipDebuggerCheck: false
+    )
+    XCTAssertTrue(cleanVerdict(advanced: c))
+  }
+
+  func testPtraceReasonIsReportedInReleaseBuilds() {
+    XCTAssertTrue(advanced(traced: true, skipDebugger: false).getReasons().contains("Debugger detected via ptrace"))
+  }
+
+  func testPtraceReasonIsSkippedInDebugBuilds() {
+    XCTAssertFalse(advanced(traced: true, skipDebugger: true).getReasons().contains("Debugger detected via ptrace"))
+  }
+}

@@ -12,19 +12,35 @@ public class JailbreakDetection: NSObject {
   private static let advancedChecker = AdvancedSecurityChecker()
   
   /// Decides whether the device is jailbroken or instrumented: jailbreak artifacts, Frida, hook
-  /// frameworks, ptrace/tracer state and DYLD injection. Simulators and debuggers alone do not
-  /// count.
+  /// frameworks and DYLD injection. Simulators and debuggers alone do not count; an attached
+  /// debugger is reported by `isDebuggerAttached()` and checked separately by the watchdog.
   ///
   /// - Returns: `true` if any indicator was found.
   @objc
   public static func isDeviceJailbroken() -> Bool {
-    
-    return jailbreakChecker.isDeviceJailbroken()
-    || fridaChecker.isFridaDetected()
-    || hookChecker.detectHookFramework()
-    || hookChecker.detectFunctionHook()
-    || advancedChecker.detectPtrace()
-    || advancedChecker.detectDYLDInjection()
+    return isCompromised(
+      jailbreak: jailbreakChecker,
+      frida: fridaChecker,
+      hook: hookChecker,
+      advanced: advancedChecker
+    )
+  }
+
+  /// The verdict behind `isDeviceJailbroken()`, taking the checkers as arguments so it can be
+  /// tested.
+  ///
+  /// - Returns: `true` if any checker reports an indicator that counts towards the verdict.
+  static func isCompromised(
+    jailbreak: JailbreakChecker,
+    frida: FridaChecker,
+    hook: HookFrameworkChecker,
+    advanced: AdvancedSecurityChecker
+  ) -> Bool {
+    return jailbreak.isDeviceJailbroken()
+    || frida.isFridaDetected()
+    || hook.detectHookFramework()
+    || hook.detectFunctionHook()
+    || advanced.detectDYLDInjection()
   }
   
   /// Reports whether the app runs in the iOS simulator.
