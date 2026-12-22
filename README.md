@@ -204,8 +204,10 @@ started). The watchdog keeps checking in a background thread:
 
 1. every `interval` ±40 % (the jitter makes the timing harder to predict) it re-runs the
    root/jailbreak/instrumentation checks and the debugger check;
-2. it also treats a **gap of more than 4× the interval between two iterations** as a
-   debugger pause (breakpoints stall the loop);
+2. it also treats a **sleep that lasts more than 4× the interval** as a debugger pause
+   (breakpoints stall the thread). Only the sleep is timed, so slow checks never count as a
+   pause. A pause is reported with the reason
+   `"Execution paused longer than expected (possible debugger)"`;
 3. on a threat it calls your listeners first, then applies the protection mode.
 
 ```typescript
@@ -250,7 +252,7 @@ With `TERMINATE` the process can die before JavaScript receives the threat event
 | Area               | Techniques                                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------------------------- |
 | Root               | `su` binary in known directories, root-management apps (SuperSU, Magisk, KingRoot, …), `test-keys` build tag, `which su`, dangerous properties (`ro.debuggable=1`, `ro.secure=0`, `service.adb.root=1`), writable `/system`, root-cloaking files, Magisk, KernelSU, Zygisk |
-| Frida              | Default port 27042, Frida libraries in `/proc/self/maps`, `frida` / `gum-js-loop` thread names, frida-gadget file, suspicious processes, native maps scan, **raw-syscall maps scan** (sees Frida even when libc `open`/`read` are hooked) |
+| Frida              | Default port 27042, Frida libraries in `/proc/self/maps`, `frida` / `gum-js-loop` thread names, frida-gadget file, suspicious processes (`frida`, `magisk`, `xposed`, …), native maps scan, **raw-syscall maps scan** (sees Frida even when libc `open`/`read` are hooked) |
 | Hooks              | Xposed bridge class, `xposed`/`frida` frames in the stack trace, inline-hook trampoline at the start of libc `open` (arm64 and arm32) |
 | Debugger           | Java debugger connected, waiting-for-debugger, non-zero `TracerPid` (Java and native)                       |
 | Emulator           | `generic` build strings, QEMU device files, emulator system properties                                      |
@@ -275,7 +277,14 @@ With `TERMINATE` the process can die before JavaScript receives the threat event
   suspended in the background and skipped for one iteration after the app returns, so
   `TERMINATE` mode does not kill the app when the user comes back to it. Real threats
   (root, Frida, debugger) are still detected in the background.
+- **A debugger alone is not a compromise.** `isDeviceCompromised()` ignores debugger and
+  ptrace signals; use `isDebuggerAttached()` for those. They still appear in
+  `getDetectionReasons()`, and the watchdog still reacts to an attached debugger.
 - **Debug builds on iOS** skip debugger and DYLD checks, because Xcode sets those up itself.
+- **Names are matched as whole words.** Frida, Magisk and Xposed markers are matched against
+  file names (never directories) and whole words, so an app called, say,
+  `com.blackfriday.shop` is not mistaken for Frida. A Frida gadget bundled inside the app is
+  still detected.
 - **Emulators / simulators** are reported by `isEmulator()` and `getDetectionReasons()` but
   never trigger the watchdog and do not affect `isDeviceCompromised()`.
 - **`ro.debuggable=1` counts as rooted**: a device where `adb` can run as root is treated as
@@ -284,6 +293,12 @@ With `TERMINATE` the process can die before JavaScript receives the threat event
   `/proc` entries are skipped, execute-only memory (Android 10) is read safely, and shell
   commands that fail count as "no finding".
 - **Minimum interval.** Watchdog intervals below 100 ms are raised to 100 ms.
+
+------------------------------------------------------------------------
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
 ------------------------------------------------------------------------
 
