@@ -71,27 +71,28 @@ class FridaChecker: DetectionRule {
     return reasons
   }
 
-  /// Looks for `frida`, `frida-agent` or `FridaGadget` in loaded image names
-  /// (case-insensitive).
+  /// Looks for the whole word `frida`, `frida-agent` or `FridaGadget` in the file names of
+  /// loaded images (case-insensitive). Directories are ignored, so an app bundle named, say,
+  /// `BlackFriday.app` is not flagged.
   ///
   /// - Returns: `true` if one is loaded.
   private func checkFridaLibraries() -> Bool {
-    let libs = ["frida", "frida-agent", "fridagadget"]
     return imageNames().contains { image in
-      let name = image.lowercased()
-      return libs.contains { name.contains($0) }
+      let name = WordMatcher.fileName(of: image).lowercased()
+      return WordMatcher.containsWord(name, "frida") || name.contains("frida-agent")
+        || name.contains("fridagadget")
     }
   }
 
-  /// Looks for Frida runtime threads: names containing `frida`, starting with `gum-` or
-  /// containing `gum-js`.
+  /// Looks for Frida runtime threads: names containing the whole word `frida`, starting with
+  /// `gum-` or containing `gum-js`.
   ///
   /// - Returns: `true` if one exists.
   private func checkFridaThreads() -> Bool {
     return threadNames().contains { raw in
       let name = raw.lowercased()
       // "gum" alone would match unrelated thread names; Frida's runtime threads are "gum-js-loop" / "gum-…".
-      return name.contains("frida") || name.hasPrefix("gum-") || name.contains("gum-js")
+      return WordMatcher.containsWord(name, "frida") || name.hasPrefix("gum-") || name.contains("gum-js")
     }
   }
 

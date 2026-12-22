@@ -1,6 +1,7 @@
 package com.rootjaildetect.checkers
 
 import com.rootjaildetect.constants.SecurityConstants
+import com.rootjaildetect.utils.WordMatcher
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -92,7 +93,9 @@ class FridaChecker(
         }
 
     /**
-     * Scans every `self/task/<tid>/status` for a `frida` or `gum-js-loop` thread name.
+     * Scans every `self/task/<tid>/status` for a `gum-js-loop` thread or the whole word `frida`.
+     * Whole-word matching keeps an app named, say, `com.blackfriday` from flagging its own main
+     * thread.
      *
      * @return `true` if found; `false` if unreadable.
      */
@@ -103,7 +106,8 @@ class FridaChecker(
                 val status = File(dir, "status")
                 status.exists() &&
                     status.readText().let { text ->
-                        text.contains("frida", true) || text.contains("gum-js-loop", true)
+                        text.contains("gum-js-loop", true) ||
+                            WordMatcher.containsWord(text, "frida")
                     }
             } ?: false
         } catch (_: Exception) {
@@ -118,7 +122,8 @@ class FridaChecker(
     private fun detectFridaGadget(): Boolean = File(gadgetPath).exists()
 
     /**
-     * Scans `/proc/<pid>/cmdline` of visible processes for `frida`, `magisk` or `xposed`.
+     * Scans `/proc/<pid>/cmdline` of visible processes for the whole words in
+     * `SUSPICIOUS_PROCESS_WORDS`, so `com.blackfriday.shop` is not mistaken for Frida.
      * Unreadable entries are skipped so one bad process cannot hide a later match.
      *
      * @return `true` if a match is found.
@@ -136,10 +141,7 @@ class FridaChecker(
                     null
                 } ?: return@forEach
 
-            if (text.contains("frida") ||
-                text.contains("magisk") ||
-                text.contains("xposed")
-            ) {
+            if (WordMatcher.containsAnyWord(text, SUSPICIOUS_PROCESS_WORDS)) {
                 return true
             }
         }
@@ -149,5 +151,17 @@ class FridaChecker(
 
     companion object {
         const val FRIDA_DEFAULT_PORT = 27042
+
+        /** Whole words that mark an instrumentation or root process command line. */
+        val SUSPICIOUS_PROCESS_WORDS =
+            listOf(
+                "frida",
+                "magisk",
+                "magiskd",
+                "magiskinit",
+                "magiskpolicy",
+                "xposed",
+                "edxposed",
+            )
     }
 }

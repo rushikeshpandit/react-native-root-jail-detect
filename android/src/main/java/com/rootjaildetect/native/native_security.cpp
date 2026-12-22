@@ -53,8 +53,7 @@ Java_com_rootjaildetect_checkers_NativeSecurityChecker_detectPtrace(
 }
 
 /**
- * JNI: scans `/proc/self/maps` through libc for Frida markers (`frida`, `gum-js-loop`,
- * `linjector`).
+ * JNI: scans `/proc/self/maps` through libc for Frida file names (see `rjd::isFridaFileName`).
  *
  * @param env JNI environment (unused).
  * @param thiz The `NativeSecurityChecker` instance (unused).
@@ -245,27 +244,19 @@ Java_com_rootjaildetect_checkers_NativeSecurityChecker_detectFridaSyscall(
     long fd = syscall(__NR_openat, AT_FDCWD, "/proc/self/maps", O_RDONLY | O_CLOEXEC, 0);
     if (fd < 0) return JNI_FALSE;
 
-    // Read in chunks and keep a tail so a marker split across two reads is still found.
+    // Read in chunks; the scanner reassembles whole lines so each file name is tested intact.
     const size_t kChunk = 4096;
-    const size_t kOverlap = 32;
     char buf[kChunk];
-    std::string window;
+    rjd::MapsLineScanner scanner;
     bool found = false;
 
     while (!found) {
         long n = syscall(__NR_read, static_cast<int>(fd), buf, kChunk);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
-
-        window.append(buf, static_cast<size_t>(n));
-        if (rjd::containsFridaMarker(window)) {
-            found = true;
-            break;
-        }
-        if (window.size() > kOverlap) {
-            window.erase(0, window.size() - kOverlap);
-        }
+        found = scanner.feed(buf, static_cast<size_t>(n));
     }
+    if (!found) found = scanner.finish();
 
     syscall(__NR_close, static_cast<int>(fd));
     return found ? JNI_TRUE : JNI_FALSE;

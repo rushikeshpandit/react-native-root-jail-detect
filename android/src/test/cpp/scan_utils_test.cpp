@@ -28,6 +28,43 @@ int main() {
     CHECK(!containsFridaMarker("/usr/lib/libgmain-glib.so"));  // GLib thread name, not Frida
     CHECK(!containsFridaMarker("FRIDA"));                      // case-sensitive on purpose
 
+    // containsFridaMarker: an app whose name contains "friday" is not Frida (B3)
+    CHECK(!containsFridaMarker("7f00-7f10 r--p 00000000 fd:05 123 /data/app/~~Q==/com.blackfriday.shop-X==/base.apk"));
+    CHECK(!containsFridaMarker("7f00-7f10 r-xp 00000000 fd:05 123 /data/app/~~Q==/com.blackfriday.shop-X==/lib/arm64/libapp.so"));
+    CHECK(!containsFridaMarker("7f00-7f10 r-xp 00000000 fd:05 123 /data/app/x/lib/arm64/libfriday.so"));
+    CHECK(!containsFridaMarker("7f00-7f10 r-xp 00000000 fd:05 123 /data/local/tmp/frida/libc.so"));  // only the file name counts
+    // a gadget embedded in a repackaged app is still found
+    CHECK(containsFridaMarker("7f00-7f10 r-xp 00000000 fd:05 123 /data/app/x/lib/arm64/libfrida-gadget.so"));
+    CHECK(containsFridaMarker("7f00-7f10 r-xp 00000000 fd:05 123 /data/local/tmp/frida-agent-64.so (deleted)"));
+    CHECK(containsFridaMarker("/data/local/tmp/frida"));
+
+    // MapsLineScanner: markers split across reads are found, line by line
+    {
+        MapsLineScanner s;
+        CHECK(!s.feed("7f00 r-xp /data/local/tmp/fri", 29));
+        CHECK(s.feed("da-agent-64.so\n7f01 r-xp /system/lib64/libc.so\n", 47));
+    }
+    {
+        MapsLineScanner s;  // "friday" app split across reads stays clean
+        const std::string a = "7f00 r--p /data/app/com.blackfri";
+        const std::string b = "day.shop/base.apk\n7f01 r-xp /system/lib64/libc.so\n";
+        CHECK(!s.feed(a.data(), a.size()));
+        CHECK(!s.feed(b.data(), b.size()));
+        CHECK(!s.finish());
+    }
+    {
+        MapsLineScanner s;  // last line without a trailing newline is checked by finish()
+        const std::string a = "7f00 r-xp /data/local/tmp/linjector.so";
+        CHECK(!s.feed(a.data(), a.size()));
+        CHECK(s.finish());
+    }
+    {
+        MapsLineScanner s;  // an over-long line is bounded and does not crash
+        const std::string junk(20000, 'a');
+        CHECK(!s.feed(junk.data(), junk.size()));
+        CHECK(!s.finish());
+    }
+
     // parseTracerPid: positive
     CHECK(parseTracerPid("TracerPid:\t0") == 0);
     CHECK(parseTracerPid("TracerPid:\t1234") == 1234);
