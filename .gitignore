@@ -88,3 +88,6 @@ nitrogen/
 # SwiftPM (test package)
 .build/
 .swiftpm/
+
+# This is a Yarn project; npm lockfiles must not be committed
+package-lock.json
