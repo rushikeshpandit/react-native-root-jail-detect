@@ -90,9 +90,8 @@ class RootDetectionTest {
     }
 
     @Test
-    fun eachNativeProbe_triggersRooted() {
+    fun eachNativeInstrumentationProbe_triggersRooted() {
         listOf<(FakeProbe) -> Unit>(
-            { it.ptrace = true },
             { it.fridaNative = true },
             { it.inlineHook = true },
             { it.fridaSyscall = true },
@@ -114,6 +113,18 @@ class RootDetectionTest {
         `when`(emulator.isEmulator()).thenReturn(true)
         `when`(debugger.isDebuggerAttached()).thenReturn(true)
         assertFalse(detection().isDeviceRooted())
+    }
+
+    @Test
+    fun nativePtraceAlone_doesNotMakeDeviceRooted() {
+        probe = FakeProbe(ptrace = true)
+        assertFalse(detection().isDeviceRooted())
+    }
+
+    @Test
+    fun nativePtrace_isStillReportedAsReason() {
+        probe = FakeProbe(ptrace = true)
+        assertTrue(detection().getDetectionReasons().contains("Debugger detected via ptrace"))
     }
 
     // ---------- delegation ----------

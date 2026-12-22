@@ -26,6 +26,8 @@ class AdvancedSecurityChecker: DetectionRule {
   private let environment: () -> [String: String]
   private let imageNames: () -> [String]
   private let skipDyldCheck: Bool
+  private let isTraced: () -> Bool
+  private let skipDebuggerCheck: Bool
 
 #if DEBUG
   static let isDebugBuild = true
@@ -40,14 +42,21 @@ class AdvancedSecurityChecker: DetectionRule {
   ///   - imageNames: Names of loaded dyld images.
   ///   - skipDyldCheck: Disables the DYLD check (true in DEBUG builds, where Xcode sets DYLD
   ///   variables).
+  ///   - isTraced: Returns whether the process is traced.
+  ///   - skipDebuggerCheck: Disables the ptrace check (true in DEBUG builds, where Xcode attaches
+  ///   a debugger).
   init(
     environment: @escaping () -> [String: String] = { ProcessInfo.processInfo.environment },
     imageNames: @escaping () -> [String] = FridaChecker.systemImageNames,
-    skipDyldCheck: Bool = AdvancedSecurityChecker.isDebugBuild
+    skipDyldCheck: Bool = AdvancedSecurityChecker.isDebugBuild,
+    isTraced: @escaping () -> Bool = DebuggerChecker.systemIsTraced,
+    skipDebuggerCheck: Bool = AdvancedSecurityChecker.isDebugBuild
   ) {
     self.environment = environment
     self.imageNames = imageNames
     self.skipDyldCheck = skipDyldCheck
+    self.isTraced = isTraced
+    self.skipDebuggerCheck = skipDebuggerCheck
   }
 
   
@@ -98,9 +107,11 @@ class AdvancedSecurityChecker: DetectionRule {
   /// Reports whether the process is being traced, using the side-effect-free sysctl flag (the
   /// old `PT_TRACE_ME` probe left the process traced).
   ///
-  /// - Returns: `true` if `P_TRACED` is set.
+  /// - Returns: `true` if `P_TRACED` is set; always `false` when skipped for debug builds,
+  ///   where Xcode attaches a debugger.
   func detectPtrace() -> Bool {
-    return DebuggerChecker.systemIsTraced()
+    if skipDebuggerCheck { return false }
+    return isTraced()
   }
 
     // MARK: - DYLD Injection Detection
@@ -122,13 +133,14 @@ class AdvancedSecurityChecker: DetectionRule {
 
     // MARK: - Frida Memory Detection
   
-  /// Looks for `frida`, `gum-js` or `linjector` in loaded image names.
+  /// Looks for Frida in the file names (not directories) of loaded images.
   ///
   /// - Returns: `true` if one is loaded.
   func detectFridaMemory() -> Bool {
     return imageNames().contains { image in
-      let name = image.lowercased()
-      return name.contains("frida") || name.contains("gum-js") || name.contains("linjector")
+      let name = WordMatcher.fileName(of: image).lowercased()
+      return WordMatcher.containsWord(name, "frida") || name.contains("frida-agent")
+        || name.contains("fridagadget") || name.contains("gum-js") || name.contains("linjector")
     }
   }
 

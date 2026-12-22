@@ -26,8 +26,10 @@ class RootDetection(
 ) {
     /**
      * Decides whether the device is rooted or instrumented. Evaluates root, Frida, Xposed,
-     * stack-trace hook and the four native probes, stopping at the first positive. Emulators
-     * and debuggers alone do not count.
+     * stack-trace hook and the native Frida and inline-hook probes, stopping at the first
+     * positive. Emulators and debuggers alone do not count, so the native ptrace probe is
+     * reported as a reason but is not part of this verdict; the watchdog checks debuggers
+     * separately.
      *
      * @return `true` if any indicator was found.
      */
@@ -36,7 +38,6 @@ class RootDetection(
         fridaChecker.isFridaDetected() ||
         hookChecker.detectXposed() ||
         hookChecker.detectStack() ||
-        nativeProbe.detectPtrace() ||
         nativeProbe.detectFridaNative() ||
         nativeProbe.detectInlineHook() ||
         nativeProbe.detectFridaSyscall()
