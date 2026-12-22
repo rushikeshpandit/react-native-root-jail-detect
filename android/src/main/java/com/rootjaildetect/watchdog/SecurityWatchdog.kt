@@ -42,6 +42,10 @@ object SecurityWatchdog {
         Handler(Looper.getMainLooper()).post { throw error }
     }
     internal var logError: (String) -> Unit = { Log.e("SecurityWatchdog", it) }
+    internal var sleep: (Long) -> Unit = { Thread.sleep(it) }
+
+    /** Reason reported when the watchdog's own sleep overran, as when a debugger pauses it. */
+    const val PAUSE_REASON = "Execution paused longer than expected (possible debugger)"
 
     /**
      * While the app is in the background the process can be frozen (cached-app freezer, Doze
@@ -81,8 +85,8 @@ object SecurityWatchdog {
 
     /**
      * Starts the watchdog thread. Ignored if it is already running. Each iteration flags a
-     * threat when the device looks rooted, a debugger is attached, or more than 4x the interval
-     * passed since the last iteration; it then sleeps interval +-40%.
+     * threat when the device looks rooted, a debugger is attached, or the previous sleep took
+     * more than 4x the interval (check time is not counted); it then sleeps interval +-40%.
      *
      * @param detector Facade used for the checks and reasons.
      * @param intervalMs Base interval in milliseconds; values below 100 are raised to 100.
@@ -109,36 +113,31 @@ object SecurityWatchdog {
             name = randomThreadName(),
             isDaemon = true,
         ) {
-            // uptimeMillis does not advance during deep sleep, so device sleep / doze is not
-            // mistaken for a debugger-induced pause.
-            var lastRun = uptimeMillis()
             skipNextGapCheck = false
+            // Set when the previous sleep overran; acted on in the next iteration.
+            var paused = false
 
             while (generation == myGeneration) {
                 try {
-                    val now = uptimeMillis()
-
-                    val gapExceeded =
-                        if (inBackground) {
-                            false
-                        } else if (skipNextGapCheck) {
-                            skipNextGapCheck = false
-                            false
-                        } else {
-                            now - lastRun > interval * 4
-                        }
-
-                    if (gapExceeded || checkThreat(detector)) {
-                        handleThreat(detector, protectionMode)
+                    if (paused || checkThreat(detector)) {
+                        handleThreat(detector, protectionMode, paused)
                     }
-
-                    lastRun = now
-
-                    Thread.sleep(randomDelay(interval))
                 } catch (_: InterruptedException) {
                     return@thread
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    logError("Watchdog check failed: $e")
                 }
+
+                // Only the sleep is timed, so slow checks are never mistaken for a pause.
+                // uptimeMillis does not advance during deep sleep, so doze is not a pause either.
+                val beforeSleep = uptimeMillis()
+                try {
+                    sleep(randomDelay(interval))
+                } catch (_: InterruptedException) {
+                    return@thread
+                }
+                val overslept = uptimeMillis() - beforeSleep > interval * 4
+                paused = gapCheckApplies() && overslept
             }
         }
     }
@@ -157,18 +156,35 @@ object SecurityWatchdog {
     }
 
     /**
+     * Decides whether the timing-gap check applies to the sleep that just ended, consuming the
+     * one-shot grace after returning to the foreground.
+     *
+     * @return `false` while backgrounded or during the grace iteration, otherwise `true`.
+     */
+    private fun gapCheckApplies(): Boolean {
+        if (inBackground) return false
+        if (skipNextGapCheck) {
+            skipNextGapCheck = false
+            return false
+        }
+        return true
+    }
+
+    /**
      * Collects the reasons, notifies `threatListener` (errors are logged and swallowed) and
      * then applies the protection mode.
      *
      * @param detector Source of the threat reasons.
      * @param mode Action to apply.
+     * @param paused Whether the previous sleep overran; adds `PAUSE_REASON`.
      * @return Nothing.
      */
     private fun handleThreat(
         detector: RootDetection,
         mode: ProtectionMode,
+        paused: Boolean,
     ) {
-        val reasons = detector.getThreatReasons()
+        val reasons = detector.getThreatReasons() + if (paused) listOf(PAUSE_REASON) else emptyList()
 
         try {
             threatListener?.invoke(reasons)

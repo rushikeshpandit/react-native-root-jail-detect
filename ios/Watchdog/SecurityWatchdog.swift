@@ -16,6 +16,10 @@ class SecurityWatchdog {
   private let uptime: () -> TimeInterval
   private let terminateProcess: () -> Void
   private let crash: (String) -> Void
+  private let sleep: (TimeInterval) -> Void
+
+  /// Reason reported when the watchdog's own sleep overran, as when a debugger pauses it.
+  static let pauseReason = "Execution paused longer than expected (possible debugger)"
 
   /// Creates a watchdog and subscribes to the app's background/foreground notifications. Every
   /// dependency has a production default and exists so tests can replace it.
@@ -26,6 +30,7 @@ class SecurityWatchdog {
   ///   - uptime: Monotonic clock in seconds that does not advance during device sleep.
   ///   - terminateProcess: Kills the process (`TERMINATE`).
   ///   - crash: Aborts with a message (`THROW_EXCEPTION`).
+  ///   - sleep: Blocks the watchdog thread for the given number of seconds.
   init(
     threatCheck: @escaping () -> Bool = {
       JailbreakDetection.isDeviceJailbroken() || JailbreakDetection.isDebuggerAttached()
@@ -33,8 +38,10 @@ class SecurityWatchdog {
     reasonsProvider: @escaping () -> [String] = { JailbreakDetection.getThreatReasons() },
     uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
     terminateProcess: @escaping () -> Void = { kill(getpid(), SIGKILL) },
-    crash: @escaping (String) -> Void = { fatalError($0) }
+    crash: @escaping (String) -> Void = { fatalError($0) },
+    sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
   ) {
+    self.sleep = sleep
     self.threatCheck = threatCheck
     self.reasonsProvider = reasonsProvider
     self.uptime = uptime
@@ -122,8 +129,8 @@ class SecurityWatchdog {
   }
 
   /// Starts the watchdog thread. Ignored if it is already running. Each iteration flags a
-  /// threat when `threatCheck` is true or more than 4x the interval passed since the previous
-  /// iteration.
+  /// threat when `threatCheck` is true or the previous sleep took more than 4x the interval
+  /// (check time is not counted).
   ///
   /// - Parameters:
   ///   - interval: Base interval in seconds; values below 0.1 are raised to 0.1.
@@ -167,27 +174,27 @@ class SecurityWatchdog {
     // MARK: - Watch Loop
 
   /// Body of the watchdog thread: checks, handles threats, then sleeps for the base interval
-  /// +-40%.
+  /// +-40%. Only the sleep is timed, so slow checks are never mistaken for a debugger pause.
   ///
   /// - Parameters:
   ///   - generation: Generation this loop belongs to; the loop exits when it changes.
   ///   - intervalSec: Base interval in seconds.
   ///   - mode: Action applied on a threat.
   private func watchLoop(generation myGeneration: UInt64, intervalSec: TimeInterval, mode: ProtectionMode) {
-      // systemUptime does not advance while the device sleeps, so sleep is not mistaken for a pause.
-    var lastRun = uptime()
+      // Set when the previous sleep overran; acted on in this iteration.
+    var paused = false
 
     while isCurrent(myGeneration) {
-      let now = uptime()
-
-        // Timing-gap tamper check: catches debugger-induced pauses / breakpoints that stall the loop.
-      let gapExceeded = gapCheckApplies() && now - lastRun > intervalSec * 4
-      if gapExceeded || checkThreat() {
-        handleThreat(mode: mode)
+      if paused || checkThreat() {
+        handleThreat(mode: mode, paused: paused)
       }
 
-      lastRun = now
-      Thread.sleep(forTimeInterval: Self.randomDelay(base: intervalSec))
+        // Timing-gap tamper check: a breakpoint stalls the sleep far beyond its length.
+        // systemUptime does not advance while the device sleeps, so that is not a pause.
+      let beforeSleep = uptime()
+      sleep(Self.randomDelay(base: intervalSec))
+      let overslept = uptime() - beforeSleep > intervalSec * 4
+      paused = gapCheckApplies() && overslept
     }
   }
 
@@ -195,9 +202,11 @@ class SecurityWatchdog {
 
   /// Collects the reasons, notifies the threat handler and applies the protection mode.
   ///
-  /// - Parameter mode: Action to apply.
-  private func handleThreat(mode: ProtectionMode) {
-    let reasons = reasonsProvider()
+  /// - Parameters:
+  ///   - mode: Action to apply.
+  ///   - paused: Whether the previous sleep overran; adds `pauseReason`.
+  private func handleThreat(mode: ProtectionMode, paused: Bool) {
+    let reasons = reasonsProvider() + (paused ? [Self.pauseReason] : [])
 
     lock.lock()
     let handler = threatHandler

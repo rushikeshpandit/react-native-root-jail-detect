@@ -289,6 +289,49 @@ final class SecurityWatchdogTests: XCTestCase {
     XCTAssertEqual(probe.handlerCalls, 0, "stale baseline caused a false alarm")
   }
 
+  // B5: only the sleep is timed
+  private func makeWatchdog(
+    threat: @escaping () -> Bool, reasons: [String], sleep: @escaping (TimeInterval) -> Void
+  ) -> SecurityWatchdog {
+    SecurityWatchdog(
+      threatCheck: threat,
+      reasonsProvider: { reasons },
+      uptime: { [probe] in probe!.clock },
+      terminateProcess: { [probe] in probe!.noteTerminate() },
+      crash: { [probe] in probe!.noteCrash($0) },
+      sleep: sleep
+    )
+  }
+
+  func testSlowChecksAreNotMistakenForPause() {
+    watchdog = makeWatchdog(
+      threat: { [probe] in probe!.clock += 10; return false },  // each check takes 100x the interval
+      reasons: [],
+      sleep: { Thread.sleep(forTimeInterval: $0) }
+    )
+    watchdog.setThreatHandler { [probe] _ in probe!.noteThreat() }
+    watchdog.start(interval: 0.1, protectionMode: .terminate)
+    Thread.sleep(forTimeInterval: 0.4)
+    XCTAssertGreaterThanOrEqual(probe.clock, 10, "checks must have run")
+    XCTAssertEqual(probe.handlerCalls, 0)
+    XCTAssertEqual(probe.terminations, 0, "clean app was killed")
+  }
+
+  func testPauseDuringSleepIsReportedWithItsOwnReason() {
+    watchdog = makeWatchdog(
+      threat: { false },
+      reasons: [],
+      sleep: { [probe] in probe!.clock += 0.1 * 4 + 10; Thread.sleep(forTimeInterval: $0) }
+    )
+    let lock = NSLock()
+    var seen: [[String]] = []
+    watchdog.setThreatHandler { r in lock.lock(); seen.append(r); lock.unlock() }
+    watchdog.start(interval: 0.1, protectionMode: .logOnly)
+    XCTAssertTrue(waitUntil { lock.lock(); defer { lock.unlock() }; return !seen.isEmpty })
+    lock.lock(); defer { lock.unlock() }
+    XCTAssertEqual(seen.first, [SecurityWatchdog.pauseReason])
+  }
+
   // background / foreground
   func testGapWhileBackgroundedIsNotAThreat() {
     watchdog.setThreatHandler { [probe] _ in probe!.noteThreat() }

@@ -38,6 +38,7 @@ class SecurityWatchdogTest {
         SecurityWatchdog.logError = { logs += it }
         SecurityWatchdog.terminateProcess = { terminated.incrementAndGet() }
         SecurityWatchdog.uptimeMillis = { clock.get() }
+        SecurityWatchdog.sleep = { Thread.sleep(it) }
     }
 
     @After
@@ -265,6 +266,27 @@ class SecurityWatchdogTest {
     }
 
     @Test
+    fun detectorAlwaysThrowing_stillSleepsBetweenIterations() {
+        val attempts = AtomicInteger()
+        `when`(detector.isDeviceRooted()).thenAnswer {
+            attempts.incrementAndGet()
+            throw IllegalStateException("boom")
+        }
+        SecurityWatchdog.start(detector, 100, ProtectionMode.LOG_ONLY)
+        Thread.sleep(400)
+        SecurityWatchdog.stop()
+        // A hot loop would make thousands of attempts; sleeping caps it near 400 / 60.
+        assertTrue("attempts=${attempts.get()}", attempts.get() in 1..20)
+    }
+
+    @Test
+    fun detectorThrowing_isLogged() {
+        `when`(detector.isDeviceRooted()).thenThrow(IllegalStateException("boom"))
+        SecurityWatchdog.start(detector, 100, ProtectionMode.LOG_ONLY)
+        assertTrue(awaitTrue { logs.any { it.contains("boom") } })
+    }
+
+    @Test
     fun intervalBelowMinimum_isClamped() {
         `when`(detector.isDeviceRooted()).thenReturn(true)
         val calls = AtomicInteger()
@@ -309,6 +331,49 @@ class SecurityWatchdogTest {
             Thread.sleep(40)
         }
         assertEquals(0, calls.get())
+    }
+
+    @Test
+    fun slowChecks_areNotMistakenForPause() {
+        // Each round of checks takes 10x the interval; only the sleep may count as a pause.
+        `when`(detector.isDeviceRooted()).thenAnswer {
+            clock.addAndGet(1_000)
+            false
+        }
+        val calls = AtomicInteger()
+        SecurityWatchdog.threatListener = { calls.incrementAndGet() }
+        SecurityWatchdog.start(detector, 100, ProtectionMode.TERMINATE)
+        Thread.sleep(400)
+        assertEquals(0, calls.get())
+        assertEquals("clean app was killed", 0, terminated.get())
+    }
+
+    @Test
+    fun pauseDuringSleep_isReportedWithItsOwnReason() {
+        `when`(detector.getThreatReasons()).thenReturn(emptyList())
+        val seen = CopyOnWriteArrayList<List<String>>()
+        SecurityWatchdog.threatListener = { seen += it }
+        SecurityWatchdog.sleep = { ms ->
+            clock.addAndGet(100 * 4 + 1_000)
+            Thread.sleep(ms)
+        }
+        SecurityWatchdog.start(detector, 100, ProtectionMode.LOG_ONLY)
+        assertTrue(awaitTrue { seen.isNotEmpty() })
+        assertEquals(listOf(SecurityWatchdog.PAUSE_REASON), seen.first())
+    }
+
+    @Test
+    fun pauseReason_isAddedToOtherReasons() {
+        `when`(detector.isDeviceRooted()).thenReturn(true)
+        val seen = CopyOnWriteArrayList<List<String>>()
+        SecurityWatchdog.threatListener = { seen += it }
+        SecurityWatchdog.sleep = { ms ->
+            clock.addAndGet(100 * 4 + 1_000)
+            Thread.sleep(ms)
+        }
+        SecurityWatchdog.start(detector, 100, ProtectionMode.LOG_ONLY)
+        assertTrue(awaitTrue { seen.any { it.size == 2 } })
+        assertEquals(listOf("reason-a", SecurityWatchdog.PAUSE_REASON), seen.first { it.size == 2 })
     }
 
     @Test
