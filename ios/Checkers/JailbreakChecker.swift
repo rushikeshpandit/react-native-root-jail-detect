@@ -18,15 +18,15 @@ class JailbreakChecker: DetectionRule {
   ///   - fileExists: Tells whether a path exists.
   ///   - canWriteFile: Tries to write and delete a probe file at a path.
   ///   - canOpenURL: Asks UIKit whether a URL can be opened.
-  ///   - pathAccessible: Tells whether `stat` succeeds on a path.
-  ///   - skipFileChecks: Skips the file-existence check; true on the simulator, where host
-  ///   files would false-positive.
+  ///   - pathAccessible: Tells whether a path is visible to the app.
+  ///   - skipFileChecks: Skips the file-existence check; true on the simulator and for an iOS
+  ///   app running on a Mac, where macOS's own files would false-positive.
   init(
     fileExists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
     canWriteFile: @escaping (String) -> Bool = JailbreakChecker.systemCanWrite,
     canOpenURL: @escaping (URL) -> Bool = JailbreakChecker.systemCanOpen,
     pathAccessible: @escaping (String) -> Bool = JailbreakChecker.systemPathAccessible,
-    skipFileChecks: Bool = JailbreakChecker.isSimulatorBuild
+    skipFileChecks: Bool = JailbreakChecker.shouldSkipFileChecks()
   ) {
     self.fileExists = fileExists
     self.canWriteFile = canWriteFile
@@ -40,6 +40,20 @@ class JailbreakChecker: DetectionRule {
 #else
   static let isSimulatorBuild = false
 #endif
+
+  /// Whether the file-existence check has to be skipped. macOS ships files that are jailbreak
+  /// signs on iOS, such as `/bin/bash` and the SSH tools.
+  ///
+  /// - Parameters:
+  ///   - isSimulator: Whether this is a simulator build.
+  ///   - isIOSAppOnMac: Whether the iOS app runs on an Apple silicon Mac.
+  /// - Returns: `true` if the app sees the file system of a Mac.
+  static func shouldSkipFileChecks(
+    isSimulator: Bool = JailbreakChecker.isSimulatorBuild,
+    isIOSAppOnMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac
+  ) -> Bool {
+    return isSimulator || isIOSAppOnMac
+  }
   
   /// Whether any jailbreak indicator is present.
   ///
@@ -133,12 +147,12 @@ class JailbreakChecker: DetectionRule {
     return app.canOpenURL(url)
   }
 
-  /// Production implementation of the path probe, using `stat`.
+  /// Production implementation of the path probe. Uses `access` because `stat` is on Apple's
+  /// required-reason API list and none of the approved reasons covers this use.
   ///
   /// - Parameter path: Path to test.
-  /// - Returns: `true` if `stat` succeeds.
+  /// - Returns: `true` if the path exists and the sandbox lets the app see it.
   static func systemPathAccessible(_ path: String) -> Bool {
-    var statInfo = stat()
-    return stat(path, &statInfo) == 0
+    return access(path, F_OK) == 0
   }
 }

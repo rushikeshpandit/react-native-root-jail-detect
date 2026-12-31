@@ -119,6 +119,19 @@ final class JailbreakCheckerTests: XCTestCase {
     XCTAssertTrue(other.isDeviceJailbroken(), "other signals still apply")
   }
 
+  // B11: macOS ships /bin/bash and SSH, so an iPhone app running on a Mac must skip them
+  func testFileChecksAreSkippedForIOSAppOnMac() {
+    XCTAssertTrue(JailbreakChecker.shouldSkipFileChecks(isSimulator: false, isIOSAppOnMac: true))
+  }
+
+  func testFileChecksAreSkippedOnSimulator() {
+    XCTAssertTrue(JailbreakChecker.shouldSkipFileChecks(isSimulator: true, isIOSAppOnMac: false))
+  }
+
+  func testFileChecksRunOnRealDevice() {
+    XCTAssertFalse(JailbreakChecker.shouldSkipFileChecks(isSimulator: false, isIOSAppOnMac: false))
+  }
+
   func testIsDeviceJailbrokenMatchesReasons() {
     let c = checker(writable: true)
     XCTAssertEqual(c.isDeviceJailbroken(), !c.getReasons().isEmpty)
@@ -129,6 +142,15 @@ final class JailbreakCheckerTests: XCTestCase {
     XCTAssertTrue(JailbreakChecker.systemPathAccessible("/usr"))
     XCTAssertFalse(JailbreakChecker.systemPathAccessible("/definitely/not/here"))
     XCTAssertFalse(JailbreakChecker.systemPathAccessible(""))
+  }
+
+  func testSystemPathAccessible_unreadableFileStillCounts() throws {
+    let path = NSTemporaryDirectory() + "rjd-\(UUID().uuidString)"
+    XCTAssertTrue(FileManager.default.createFile(
+      atPath: path, contents: nil, attributes: [.posixPermissions: 0]))
+    defer { try? FileManager.default.removeItem(atPath: path) }
+
+    XCTAssertTrue(JailbreakChecker.systemPathAccessible(path), "existence, not readability, is probed")
   }
 
   func testSystemCanWrite_writableTemp() {
@@ -707,5 +729,35 @@ final class DebuggerVerdictTests: XCTestCase {
 
   func testPtraceReasonIsSkippedInDebugBuilds() {
     XCTAssertFalse(advanced(traced: true, skipDebugger: true).getReasons().contains("Debugger detected via ptrace"))
+  }
+}
+
+// MARK: - Privacy manifest (B9)
+
+final class PrivacyManifestTests: XCTestCase {
+  private func manifest() throws -> [String: Any] {
+    let root = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appendingPathComponent("ios/PrivacyInfo.xcprivacy"))
+    let plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+    return try XCTUnwrap(plist as? [String: Any])
+  }
+
+  func testDeclaresOnlySystemBootTime() throws {
+    let types = try XCTUnwrap(manifest()["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+
+    XCTAssertEqual(types.count, 1)
+    XCTAssertEqual(
+      types[0]["NSPrivacyAccessedAPIType"] as? String,
+      "NSPrivacyAccessedAPICategorySystemBootTime")
+    XCTAssertEqual(types[0]["NSPrivacyAccessedAPITypeReasons"] as? [String], ["35F9.1"])
+  }
+
+  func testDeclaresNoTrackingOrDataCollection() throws {
+    let plist = try manifest()
+
+    XCTAssertEqual(plist["NSPrivacyTracking"] as? Bool, false)
+    XCTAssertEqual((plist["NSPrivacyTrackingDomains"] as? [String])?.count, 0)
+    XCTAssertEqual((plist["NSPrivacyCollectedDataTypes"] as? [Any])?.count, 0)
   }
 }

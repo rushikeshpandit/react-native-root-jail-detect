@@ -167,7 +167,8 @@ struct SecurityConstants {
     // MARK: - Jailbreak URL Schemes
   
   /**
-   URL schemes used by popular jailbreak-related applications.
+   URL schemes used by popular jailbreak-related applications. The host app must declare them in
+   `LSApplicationQueriesSchemes`; keep the list in app.plugin.js and the README in sync.
    */
   static let jailbreakURLSchemes: [String] = [
     "cydia://",
