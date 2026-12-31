@@ -7,7 +7,8 @@ package com.rootjaildetect.constants
  */
 object SecurityConstants {
     /**
-     * List of well-known root management applications.
+     * List of well-known root management applications. Each one must also be listed under
+     * `<queries>` in AndroidManifest.xml, or Android 11+ hides it.
      */
     val ROOT_MANAGEMENT_PACKAGES =
         arrayOf(

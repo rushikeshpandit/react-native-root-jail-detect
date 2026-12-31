@@ -18,7 +18,7 @@ let package = Package(
     .target(
       name: "RootJailDetectCore",
       path: "ios",
-      exclude: ["RootJailDetect.swift", "RootJailDetect.m"],
+      exclude: ["RootJailDetect.swift", "RootJailDetect.m", "PrivacyInfo.xcprivacy"],
       sources: [
         "Checkers", "Constants", "Protocol", "Utils", "Watchdog", "JailbreakDetection.swift",
       ]

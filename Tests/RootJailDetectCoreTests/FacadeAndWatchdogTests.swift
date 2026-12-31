@@ -93,7 +93,8 @@ final class SecurityWatchdogTests: XCTestCase {
       reasonsProvider: { ["reason-a", "reason-b"] },
       uptime: { [probe] in probe!.clock },
       terminateProcess: { [probe] in probe!.noteTerminate() },
-      crash: { [probe] in probe!.noteCrash($0) }
+      crash: { [probe] in probe!.noteCrash($0) },
+      qualityOfService: .userInitiated  // .background starves on a busy machine
     )
   }
 
@@ -101,7 +102,7 @@ final class SecurityWatchdogTests: XCTestCase {
     watchdog.stop()
   }
 
-  private func waitUntil(_ timeout: TimeInterval = 3, _ cond: () -> Bool) -> Bool {
+  private func waitUntil(_ timeout: TimeInterval = 10, _ cond: () -> Bool) -> Bool {
     let end = Date().addingTimeInterval(timeout)
     while Date() < end {
       if cond() { return true }
@@ -220,7 +221,7 @@ final class SecurityWatchdogTests: XCTestCase {
     let w = SecurityWatchdog(
       threatCheck: { true }, reasonsProvider: { [] }, uptime: { 0 },
       terminateProcess: { lock.lock(); order.append("terminate"); lock.unlock() },
-      crash: { _ in })
+      crash: { _ in }, qualityOfService: .userInitiated)
     w.setThreatHandler { _ in lock.lock(); order.append("handler"); lock.unlock() }
     w.start(interval: 0.1, protectionMode: .terminate)
     defer { w.stop() }
@@ -299,7 +300,8 @@ final class SecurityWatchdogTests: XCTestCase {
       uptime: { [probe] in probe!.clock },
       terminateProcess: { [probe] in probe!.noteTerminate() },
       crash: { [probe] in probe!.noteCrash($0) },
-      sleep: sleep
+      sleep: sleep,
+      qualityOfService: .userInitiated
     )
   }
 

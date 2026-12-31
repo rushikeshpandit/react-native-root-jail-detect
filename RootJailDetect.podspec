@@ -14,6 +14,7 @@ Pod::Spec.new do |s|
   s.source       = { :git => "https://github.com/rushikeshpandit/react-native-root-jail-detect.git", :tag => "#{s.version}" }
 
   s.source_files = "ios/**/*.{h,m,mm,swift,cpp}"
+  s.resource_bundles = { "RootJailDetect_privacy" => ["ios/PrivacyInfo.xcprivacy"] }
   s.private_header_files = "ios/**/*.h"
   s.dependency "React-Core"
 

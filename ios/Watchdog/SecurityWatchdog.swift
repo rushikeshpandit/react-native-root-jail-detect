@@ -17,6 +17,7 @@ class SecurityWatchdog {
   private let terminateProcess: () -> Void
   private let crash: (String) -> Void
   private let sleep: (TimeInterval) -> Void
+  private let qualityOfService: QualityOfService
 
   /// Reason reported when the watchdog's own sleep overran, as when a debugger pauses it.
   static let pauseReason = "Execution paused longer than expected (possible debugger)"
@@ -31,6 +32,7 @@ class SecurityWatchdog {
   ///   - terminateProcess: Kills the process (`TERMINATE`).
   ///   - crash: Aborts with a message (`THROW_EXCEPTION`).
   ///   - sleep: Blocks the watchdog thread for the given number of seconds.
+  ///   - qualityOfService: Priority of the watchdog thread.
   init(
     threatCheck: @escaping () -> Bool = {
       JailbreakDetection.isDeviceJailbroken() || JailbreakDetection.isDebuggerAttached()
@@ -39,8 +41,10 @@ class SecurityWatchdog {
     uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
     terminateProcess: @escaping () -> Void = { kill(getpid(), SIGKILL) },
     crash: @escaping (String) -> Void = { fatalError($0) },
-    sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
+    sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
+    qualityOfService: QualityOfService = .background
   ) {
+    self.qualityOfService = qualityOfService
     self.sleep = sleep
     self.threatCheck = threatCheck
     self.reasonsProvider = reasonsProvider
@@ -150,7 +154,7 @@ class SecurityWatchdog {
       self?.watchLoop(generation: myGeneration, intervalSec: intervalSec, mode: protectionMode)
     }
     t.name = Self.randomThreadName()
-    t.qualityOfService = .background
+    t.qualityOfService = qualityOfService
     t.start()
   }
 
