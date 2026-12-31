@@ -3,6 +3,9 @@ package com.rootjaildetect.constants
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 
 class SecurityConstantsTest {
     @Test
@@ -52,5 +55,23 @@ class SecurityConstantsTest {
         assertTrue(SecurityConstants.EMULATOR_PROPERTIES.isNotEmpty())
         assertTrue(SecurityConstants.FRIDA_LIBRARIES.isNotEmpty())
         assertTrue(SecurityConstants.DANGEROUS_SYSTEM_PROPERTIES.isNotEmpty())
+    }
+
+    // Android 11+ hides other packages unless the manifest lists them in <queries> (B7).
+    @Test
+    fun manifestQueries_listExactlyTheRootManagementPackages() {
+        val manifest =
+            DocumentBuilderFactory
+                .newInstance()
+                .newDocumentBuilder()
+                .parse(File("src/main/AndroidManifest.xml"))
+        val queries = manifest.getElementsByTagName("queries")
+        assertEquals("one <queries> element expected", 1, queries.length)
+        val packages = (queries.item(0) as Element).getElementsByTagName("package")
+
+        val declared =
+            (0 until packages.length).map { (packages.item(it) as Element).getAttribute("android:name") }
+
+        assertEquals(SecurityConstants.ROOT_MANAGEMENT_PACKAGES.sorted(), declared.sorted())
     }
 }
