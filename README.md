@@ -61,6 +61,36 @@ yarn add react-native-root-jail-detect
 cd ios && pod install
 ```
 
+The jailbreak URL scheme check needs these schemes in your app's `Info.plist`. Without them iOS
+always answers "cannot open" and the check finds nothing; every other check still works.
+
+```xml
+<key>LSApplicationQueriesSchemes</key>
+<array>
+  <string>cydia</string>
+  <string>sileo</string>
+  <string>zbra</string>
+  <string>filza</string>
+  <string>activator</string>
+  <string>undecimus</string>
+</array>
+```
+
+**Expo** – add the config plugin instead of editing `Info.plist`, then run `npx expo prebuild`.
+The library contains native code, so it needs a development build and does not work in Expo Go.
+
+```json
+{
+  "expo": {
+    "plugins": ["react-native-root-jail-detect"]
+  }
+}
+```
+
+**iOS privacy manifest** – the pod ships its own `PrivacyInfo.xcprivacy`. It declares the system
+boot time API (reason `35F9.1`, used to time the watchdog's sleep), no tracking and no collected
+data.
+
 **Android** – nothing to do, autolinking picks the module up. The package ships a native
 library (`librootjaildetect.so`, 16 KB page-size aligned) that is built with CMake/NDK as
 part of your normal Gradle build.
@@ -261,7 +291,7 @@ With `TERMINATE` the process can die before JavaScript receives the threat event
 
 | Area               | Techniques                                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------------------------- |
-| Jailbreak          | Known jailbreak files (Cydia, Sileo, Zebra, palera1n, Dopamine, TrollStore, …), writable `/private`, jailbreak URL schemes, restricted paths. File checks are skipped on the simulator |
+| Jailbreak          | Known jailbreak files (Cydia, Sileo, Zebra, palera1n, Dopamine, TrollStore, …), writable `/private`, jailbreak URL schemes, restricted paths. File checks are skipped on the simulator and for iOS apps running on a Mac |
 | Frida              | Loaded `frida` libraries, Frida/Gum threads, exported Frida symbols, Frida directories, default port 27042 (non-blocking, 100 ms timeout), Frida in loaded images |
 | Hooks              | `MSHookFunction` / `fishhook` symbols, redirected `malloc`, inline hook on `open` (branch that leaves its image), Objective-C method swizzling, Mach-O header integrity |
 | Injection          | `DYLD_INSERT_LIBRARIES`, `DYLD_LIBRARY_PATH`, `DYLD_FRAMEWORK_PATH` (skipped in debug builds)               |
@@ -292,6 +322,11 @@ With `TERMINATE` the process can die before JavaScript receives the threat event
 - **Fail-safe natives.** The native layer never crashes the app because of a probe: unreadable
   `/proc` entries are skipped, execute-only memory (Android 10) is read safely, and shell
   commands that fail count as "no finding".
+- **Root apps on Android 11+.** The library manifest lists the known root-management packages
+  under `<queries>`, which is merged into your app; no extra permission is needed. Magisk can
+  hide or rename its app, so treat this as a weak signal.
+- **iOS apps on Apple silicon Macs** skip the jailbreak file checks, because macOS ships
+  `/bin/bash` and the SSH tools. The other checks still run.
 - **Minimum interval.** Watchdog intervals below 100 ms are raised to 100 ms.
 
 ------------------------------------------------------------------------

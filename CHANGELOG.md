@@ -4,6 +4,39 @@ All notable changes to this project are documented here. This project follows
 [Semantic Versioning](https://semver.org/). Releases before 3.0.1 are described in the
 [GitHub releases](https://github.com/rushikeshpandit/react-native-root-jail-detect/releases).
 
+## [3.0.2](https://github.com/rushikeshpandit/react-native-root-jail-detect/compare/v3.0.1...v3.0.2) (2026-12-31)
+
+### Bug fixes
+
+- **Android 11+: installed root-management apps were not found.** The system hides other
+  packages unless the manifest lists them. The library manifest now declares the known root
+  apps under `<queries>`; no extra permission is needed.
+- **iOS: the jailbreak URL scheme check silently found nothing** unless the app declared the
+  schemes in `LSApplicationQueriesSchemes`. The README now documents them, and an Expo config
+  plugin adds them for you.
+- **iOS apps running on an Apple silicon Mac could be reported as jailbroken**, because macOS
+  ships `/bin/bash` and the SSH tools. The jailbreak file checks are skipped there.
+- **iOS: added the missing privacy manifest.** The pod ships `PrivacyInfo.xcprivacy`, which
+  declares the system boot time API. The restricted-path check uses `access()` instead of
+  `stat()`, which is on Apple's required-reason API list.
+
+### Action needed
+
+- iOS: add the six URL schemes to your `Info.plist`, or add `react-native-root-jail-detect` to
+  `plugins` in your Expo config. See
+  [Installation](https://github.com/rushikeshpandit/react-native-root-jail-detect#installation).
+
+### Behaviour changes to note
+
+- Devices running Android 11 or later with a known root-management app installed are now
+  reported as compromised.
+
+### Build
+
+- CI runs the Android, native C++ and iOS unit tests.
+- The iOS example build works with Ruby 3.4, and the iOS watchdog tests no longer depend on a
+  background-priority thread.
+
 ## [3.0.1](https://github.com/rushikeshpandit/react-native-root-jail-detect/compare/v3.0.0...v3.0.1) (2026-12-22)
 
 ### Bug fixes
